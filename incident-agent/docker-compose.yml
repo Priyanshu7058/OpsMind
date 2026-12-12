@@ -1,0 +1,43 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: appdb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d appdb"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+    mem_limit: 256m
+    cpus: 0.5
+
+  payments:
+    build: ./services/payments
+    ports:
+      - "8001:8000"
+    environment:
+      DB_HOST: db
+      DB_NAME: appdb
+      DB_USER: app
+      DB_PASSWORD: app
+      DB_POOL_SIZE: "5"
+      DB_POOL_TIMEOUT: "1.5"
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 256m
+    cpus: 0.5
+
+  orders:
+    build: ./services/orders
+    ports:
+      - "8002:8000"
+    environment:
+      PAYMENTS_URL: http://payments:8000
+      PAYMENTS_TIMEOUT: "2.0"
+    depends_on:
+      - payments
+    mem_limit: 256m
+    cpus: 0.5
