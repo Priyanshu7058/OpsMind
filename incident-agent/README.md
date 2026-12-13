@@ -10,3 +10,5 @@ Multi-agent system that investigates production incidents using logs, metrics an
 - [x] Step 4: OpenTelemetry instrumentation and collector
 - [x] Step 5: Prometheus, Loki, Tempo and Grafana
 - [x] Step 6: Locust load generator
+- [x] Step 7: Fault injection scripts with ground truth
+- [x] Step 8: Log pattern clustering with Drain3

@@ -26,6 +26,8 @@ services:
     command: ["-config.file=/etc/loki/loki.yaml"]
     volumes:
       - ./infra/loki/loki.yaml:/etc/loki/loki.yaml:ro
+    ports:
+      - "3100:3100"
     mem_limit: 512m
     cpus: 0.5
 
@@ -80,8 +82,8 @@ services:
       DB_NAME: appdb
       DB_USER: app
       DB_PASSWORD: app
-      DB_POOL_SIZE: "5"
-      DB_POOL_TIMEOUT: "1.5"
+      DB_POOL_SIZE: "${DB_POOL_SIZE:-5}"
+      DB_POOL_TIMEOUT: "${DB_POOL_TIMEOUT:-1.5}"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
     depends_on:
       db:
@@ -97,7 +99,7 @@ services:
       - "8002:8000"
     environment:
       PAYMENTS_URL: http://payments:8000
-      PAYMENTS_TIMEOUT: "2.0"
+      PAYMENTS_TIMEOUT: "${PAYMENTS_TIMEOUT:-2.0}"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
     depends_on:
       - payments
@@ -108,7 +110,7 @@ services:
   # ---------- Load generator ----------
   loadgen:
     image: locustio/locust:2.32.0
-    command: ["-f", "/mnt/locust/locustfile.py", "--host", "http://orders:8000", "--class-picker"]
+    command: ["-f", "/mnt/locust/locustfile.py", "--host", "http://orders:8000", "--class-picker", "-u", "50", "-r", "10"]
     volumes:
       - ./loadgen:/mnt/locust:ro
     ports:
