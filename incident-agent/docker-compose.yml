@@ -1,4 +1,62 @@
 services:
+  # ---------- Telemetry pipeline ----------
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.111.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./infra/otel-collector/config.yaml:/etc/otelcol/config.yaml:ro
+    depends_on:
+      - tempo
+      - loki
+    mem_limit: 256m
+    cpus: 0.5
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    command: ["--config.file=/etc/prometheus/prometheus.yml"]
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    mem_limit: 512m
+    cpus: 0.5
+
+  loki:
+    image: grafana/loki:3.2.0
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes:
+      - ./infra/loki/loki.yaml:/etc/loki/loki.yaml:ro
+    mem_limit: 512m
+    cpus: 0.5
+
+  tempo:
+    image: grafana/tempo:2.6.0
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    volumes:
+      - ./infra/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+    mem_limit: 512m
+    cpus: 0.5
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    environment:
+      # Local lab only: skip the login screen
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+      - loki
+      - tempo
+    mem_limit: 512m
+    cpus: 0.5
+
+  # ---------- Application ----------
   db:
     image: postgres:16-alpine
     environment:
@@ -24,9 +82,12 @@ services:
       DB_PASSWORD: app
       DB_POOL_SIZE: "5"
       DB_POOL_TIMEOUT: "1.5"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
     depends_on:
       db:
         condition: service_healthy
+      otel-collector:
+        condition: service_started
     mem_limit: 256m
     cpus: 0.5
 
@@ -37,7 +98,22 @@ services:
     environment:
       PAYMENTS_URL: http://payments:8000
       PAYMENTS_TIMEOUT: "2.0"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
     depends_on:
       - payments
+      - otel-collector
     mem_limit: 256m
     cpus: 0.5
+
+  # ---------- Load generator ----------
+  loadgen:
+    image: locustio/locust:2.32.0
+    command: ["-f", "/mnt/locust/locustfile.py", "--host", "http://orders:8000", "--class-picker"]
+    volumes:
+      - ./loadgen:/mnt/locust:ro
+    ports:
+      - "8089:8089"
+    depends_on:
+      - orders
+    mem_limit: 256m
+    cpus: 1.0

@@ -4,14 +4,21 @@ import time
 
 import httpx
 from fastapi import FastAPI, HTTPException
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
+
+from telemetry import setup_telemetry
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+setup_telemetry("orders")  # must come after basicConfig
+HTTPXClientInstrumentor().instrument()
 logger = logging.getLogger("orders")
 
 PAYMENTS_URL = os.getenv("PAYMENTS_URL", "http://payments:8000")
 PAYMENTS_TIMEOUT = float(os.getenv("PAYMENTS_TIMEOUT", "2.0"))
 
 app = FastAPI()
+FastAPIInstrumentor.instrument_app(app, excluded_urls="health")
 
 
 @app.get("/health")

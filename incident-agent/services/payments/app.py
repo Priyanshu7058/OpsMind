@@ -5,10 +5,21 @@ import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
+from opentelemetry import metrics
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from opentelemetry.instrumentation.psycopg import PsycopgInstrumentor
+from opentelemetry.metrics import Observation
 from psycopg_pool import ConnectionPool, PoolTimeout
 
+from telemetry import setup_telemetry
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+setup_telemetry("payments")  # must come after basicConfig
+PsycopgInstrumentor().instrument()  # must come before the pool opens connections
 logger = logging.getLogger("payments")
+
+# 1. setup_telemetry() after basicConfig(): basicConfig() may do nothing(will not add stream handler, which gives logs to terminal) if a handler is already attached to the root logger. So configure normal logging first.
+# 2. PsycopgInstrumentor().instrument() before pool opens: Ensures all database connections are created with instrumentation enabled, so SQL operations can generate tracing spans.
 
 DB_HOST = os.getenv("DB_HOST", "db")
 DB_NAME = os.getenv("DB_NAME", "appdb")
@@ -24,6 +35,23 @@ pool = ConnectionPool(
     max_size=POOL_SIZE,
     timeout=POOL_TIMEOUT,
     open=False,
+)
+
+
+def _pool_available(options):
+    yield Observation(pool.get_stats().get("pool_available", 0))
+
+
+def _pool_waiting(options):
+    yield Observation(pool.get_stats().get("requests_waiting", 0))
+
+
+meter = metrics.get_meter("payments")
+meter.create_observable_gauge(
+    "db.pool.available", callbacks=[_pool_available], description="Free connections in the pool"
+)
+meter.create_observable_gauge(
+    "db.pool.waiting", callbacks=[_pool_waiting], description="Requests waiting for a connection"
 )
 
 
@@ -46,6 +74,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+FastAPIInstrumentor.instrument_app(app, excluded_urls="health")
 
 
 @app.get("/health")
